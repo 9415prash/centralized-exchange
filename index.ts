@@ -1,10 +1,12 @@
 const express = require("express");
 import { sql } from "bun";
 import session from "express-session";
+import { sessionMiddleware } from "./authmiddleware";
+import { type Request, type Response } from "express";
 const app = express();
 
 app.use(express.json());
-
+app.use(sessionMiddleware);
 // ---------- In memory state --------
 
 const USERS = [];
@@ -93,41 +95,68 @@ app.post("/signup", async (req, res) => {
 app.post("/login", async (req, res) => {
   // 1. find user by username
   const { username, password } = req.body ?? {}
-  // 2. compare hashed password
-  const hashPassword = await sql`SELECT password FROM users_table WHERE username = ${username} LIMIT 1 `
-  const isValid = Bun.password.verify(password, hashPassword);
 
-  if (typeof password === null) {
-    res.status(403).json({
-      message: "Please enter your password!!"
-    }); return
-  };
 
-  if (!isValid) {
-    res.status(403).json({
-      message: "Username or password is incorrect!!"
-    }); return
+  if (typeof username !== "string" || username.trim() === "") {
+    return res.status(400).json({
+      message: "Username is required"
+    });
   }
-  // 3. return JWT / session token
-  const secret = process.env.SESSION_SECRET;
-  if (!secret) {
-    throw new Error("SESSION_SECRET is missing!!")
-  };
 
-  app.use(session({
-    secret: secret,
-    resave: false,
-    saveUninitialized: false,
-    cookie: {
-      httpOnly: true, // i don't want that from the frontend anyone read the session cookie
-      secure: process.env.NODE_ENV === "production",  // i only wants that it travel on HTTPS not on HTTP
-      sameSite: "lax",
-      maxAge: 1000 * 60 * 60 * 24 * 3   
+  if (typeof password !== "string" || password.trim() === "") {
+    return res.status(400).json({
+      message: "Password is required"
+    });
+  }
+
+  // 2. compare hashed password
+  try {
+    const [user] = await sql`
+  SELECT id, password FROM users_table 
+  WHERE username = ${username.trim()}
+  LIMIT 1 `;
+    if (!user) {
+      return res.status(401).json({
+        message: "Username or password is incorrect!!"
+      })
     }
-  }));
+    const isValid = await Bun.password.verify(
+      password,
+      user.password
+    );
 
 
-
+    if (!isValid) {
+      res.status(401).json({
+        message: "Username or password is incorrect!!"
+      }); return
+    };
+    // 3. Create and save authenticated session
+    await new Promise<void>((resolve, reject) => {
+      req.session.regenerate((err: unknown) => {
+        if (err) {
+          return reject(err);
+        }
+        resolve()
+      })
+    })
+    req.session.userId = user.id;
+    await new Promise<void>((resolve, reject) => {
+      req.session.save((err: unknown) => {
+        if (err) {
+          return reject(err)
+        }
+        resolve()
+      })
+    });
+    return res.status(200).json({
+      message: "Login successful"
+    });
+  } catch (err: unknown) {
+    return res.status(500).json({
+      message: "Internal server error"
+    })
+  }
 });
 
 // --- Orders ---
