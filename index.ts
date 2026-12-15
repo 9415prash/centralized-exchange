@@ -159,6 +159,32 @@ app.post("/login", async (req, res) => {
   }
 });
 
+app.post("/logout", requireAuth, async (req, res) =>{
+  try{
+ await new Promise<void>((resolve, reject) => {
+    req.session.destroy((err: unknown) => {
+        if (err) {
+            return reject(err);
+        }
+        resolve();
+    });
+});
+  res.clearCookie("connect.sid",{
+    path : "/",
+    httpOnly : true,
+    secure : process.env.NODE_ENV ==="production",
+    sameSite : "lax"
+  });
+  res.status(200).json({
+    messaage : "you had logged out successfully!!"
+  })
+} catch (err){
+  res.status(403).sjon({
+    message : "message login failed!!"
+  })
+}
+});
+
 // --- Orders ---
 app.post("/order", (req, res) => {
   // body: { userId, side: "BUY"|"SELL", type: "LIMIT"|"MARKET", symbol, price?, qty }
