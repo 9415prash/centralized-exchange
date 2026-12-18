@@ -10,8 +10,8 @@ app.use(sessionMiddleware);
 // ---------- In memory state --------
 
 type AssetBalance = {
-  available : number;
-  locked : number;
+  available: number;
+  locked: number;
 };
 type UserBalance = Record<string, AssetBalance>;
 
@@ -24,7 +24,12 @@ const STOCKS = [
 
 const ORDERS = [];
 const FILLS = [];
-const BALANCES : Partial<Record<string | number, UserBalance>>= {} ; // { userId: { INR: {available, locked}, AXIS: {available, locked}, ... } }
+const BALANCES: Partial<Record<string | number, UserBalance>> = {
+  1: {INR : {
+    available :  0, 
+    locked :   0,
+  }},
+}; // { userId: { INR: {available, locked}, AXIS: {available, locked}, ... } }
 const ORDERBOOK = {
   AXIS: { bids: {}, asks: {} },
   HDFC: { bids: {}, asks: {} },
@@ -205,8 +210,19 @@ app.get("/balance", requireAuth, (req: Request, res: Response) => {
   }
 });
 
+app.post("/depost", requireAuth, (req: Request, res: Response) => {
+  // body : {amount}  (fake money, for testing only)
+  // 1. block this endpoint in production (dev only)
+  // 2. get userId from the session (never from req.body)
+  // 3. read amount from req.body
+  // 4. validate amount: number, whole, positive, not NaN/Infinity -> else 400
+  // 5. if BALANCES[userId] or its INR record doesn't exist (e.g. after a server restart), create it
+  // 6. add amount to INR.available (don't touch locked)
+  // 7. return the updated balance with a success status
+
+});
 // -------------------------------- Orders ------------------------------------------
-app.post("/order", requireAuth, (req, res) => {
+app.post("/order", requireAuth, (req :Request, res : Response) => {
   // body: { userId, side: "BUY"|"SELL", type: "LIMIT"|"MARKET", symbol, price?, qty }
   // 1. validate input + stock exists
   // 2. check + lock balance (INR for BUY, stock for SELL)
@@ -217,29 +233,29 @@ app.post("/order", requireAuth, (req, res) => {
 });
 
 
-app.delete("/order/:orderId", (req, res) => {
+app.delete("/order/:orderId", (req : Request, res : Response) => {
   // 1. find order, check ownership
   // 2. remove from ORDERBOOK price level
   // 3. unlock remaining reserved balance
   // 4. mark status = CANCELLED
 });
 
-app.get("/orders", (req, res) => {
+app.get("/orders", (req : Request, res : Response) => {
   // query: ?status=OPEN  (or all)
   // return current user's orders
 });
 
 // --- Market data ---
-app.get("/orderbook/:symbol", (req, res) => {
+app.get("/orderbook/:symbol", (req : Request, res : Response) => {
   // return aggregated depth — totalQty per price level for bids and asks
   // (don't expose individual userIds to other users)
 });
 
-app.get("/fills/:symbol", (req, res) => {
+app.get("/fills/:symbol", (req : Request, res : Response) => {
   // recent trades for this stock — the "tape"
 });
 
-app.get("/stocks", (req, res) => {
+app.get("/stocks", (req : Request, res : Response) => {
   res.json(STOCKS);
 });
 
