@@ -1,13 +1,19 @@
 const express = require("express");
 import { sql } from "bun";
 import session from "express-session";
-import { sessionMiddleware } from "./authmiddleware";
+import { sessionMiddleware, requireAuth } from "./authmiddleware";
 import { type Request, type Response } from "express";
 const app = express();
 
 app.use(express.json());
 app.use(sessionMiddleware);
 // ---------- In memory state --------
+
+type AssetBalance = {
+  available : number;
+  locked : number;
+};
+type UserBalance = Record<string, AssetBalance>;
 
 const USERS = [];
 const STOCKS = [
@@ -18,15 +24,15 @@ const STOCKS = [
 
 const ORDERS = [];
 const FILLS = [];
-const BALANCES = {}  // { userId: { INR: {available, locked}, AXIS: {available, locked}, ... } }
+const BALANCES : Partial<Record<string | number, UserBalance>>= {} ; // { userId: { INR: {available, locked}, AXIS: {available, locked}, ... } }
 const ORDERBOOK = {
   AXIS: { bids: {}, asks: {} },
   HDFC: { bids: {}, asks: {} },
   TATA: { bids: {}, asks: {} },
 };
 
-// ------------------- Auth ---------------------------------------
-app.post("/signup", async (req, res) => {
+// ---------------------------------- Auth ---------------------------------------
+app.post("/signup", async (req: Request, res: Response) => {
   const { username, password } = req.body ?? {};
 
   // 1. Validate input
@@ -92,7 +98,7 @@ app.post("/signup", async (req, res) => {
 });
 
 
-app.post("/login", async (req, res) => {
+app.post("/login", async (req: Request, res: Response) => {
   // 1. find user by username
   const { username, password } = req.body ?? {}
 
@@ -159,34 +165,48 @@ app.post("/login", async (req, res) => {
   }
 });
 
-app.post("/logout", requireAuth, async (req, res) =>{
-  try{
- await new Promise<void>((resolve, reject) => {
-    req.session.destroy((err: unknown) => {
+app.post("/logout", requireAuth, async (req: Request, res: Response) => {
+  try {
+    await new Promise<void>((resolve, reject) => {
+      req.session.destroy((err: unknown) => {
         if (err) {
-            return reject(err);
+          return reject(err);
         }
         resolve();
+      });
     });
-});
-  res.clearCookie("connect.sid",{
-    path : "/",
-    httpOnly : true,
-    secure : process.env.NODE_ENV ==="production",
-    sameSite : "lax"
-  });
-  res.status(200).json({
-    messaage : "you had logged out successfully!!"
-  })
-} catch (err){
-  res.status(403).sjon({
-    message : "message login failed!!"
-  })
-}
+    res.clearCookie("connect.sid", {
+      path: "/",
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax"
+    });
+    res.status(200).json({
+      messaage: "you had logged out successfully!!"
+    })
+  } catch (err) {
+    res.status(403).json({
+      message: "message login failed!!"
+    })
+  }
 });
 
-// --- Orders ---
-app.post("/order", (req, res) => {
+// ---------------- User data --------------------------------------
+app.get("/balance", requireAuth, (req: Request, res: Response) => {
+  // return BALANCES[userId] for the authed user
+  try {
+    const userId = req.session.userId;
+    const balance = BALANCES[userId];
+    res.status(200).json({ balance })
+  } catch (err) {
+    res.status(500).json({
+      message: "Somethings went wrong, please try again!!"
+    })
+  }
+});
+
+// -------------------------------- Orders ------------------------------------------
+app.post("/order", requireAuth, (req, res) => {
   // body: { userId, side: "BUY"|"SELL", type: "LIMIT"|"MARKET", symbol, price?, qty }
   // 1. validate input + stock exists
   // 2. check + lock balance (INR for BUY, stock for SELL)
@@ -195,6 +215,7 @@ app.post("/order", (req, res) => {
   // 5. if leftover qty and LIMIT, rest on book; if MARKET, cancel remainder
   // 6. settle balances on each fill (move locked -> other asset's available)
 });
+
 
 app.delete("/order/:orderId", (req, res) => {
   // 1. find order, check ownership
@@ -223,10 +244,7 @@ app.get("/stocks", (req, res) => {
 });
 
 
-// --- User data ---
-app.get("/balance", (req, res) => {
-  // return BALANCES[userId] for the authed user
-});
+
 
 
 
